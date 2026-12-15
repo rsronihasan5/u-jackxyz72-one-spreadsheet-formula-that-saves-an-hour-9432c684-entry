@@ -31,20 +31,74 @@ CHECK:
 • Row-2 start keeps headers out.
 """
 
+# The bounty gate is a short single-formula entry; keep the text under
+# 1,000 characters so the whole thing stays copy-pasteable at a glance.
+MAX_ENTRY_CHARS = 1000
+EXPECTED_ENTRY_CHARS = 994
+FORMULA = '=IFERROR(UNIQUE(FILTER(A2:A,A2:A<>"",COUNTIF(B2:B,A2:A)=0)),"✓ All matched")'
 
-def main() -> None:
-    output_dir = "/output"
-    os.makedirs(output_dir, exist_ok=True)
-    # Clean only the contents of /output, never the directory itself,
-    # so reruns in a populated sandbox stay deterministic.
+
+def validate_entry(entry: str = ENTRY) -> None:
+    # (kept separate from write_entry so the check can be run alone)
+    """Fail loudly if the entry text drifts from the checked version.
+
+    Guards the three things a reader depends on: the length gate, the
+    exact spill formula (the one line they paste into C2), and the
+    worked example / checklist sections that explain it. This runs
+    before anything is written, so a broken edit never reaches
+    /output/entry.txt.
+    """
+    if len(entry) > MAX_ENTRY_CHARS:
+        raise ValueError(
+            f"entry is {len(entry)} chars, over the {MAX_ENTRY_CHARS}-char gate"
+        )
+    if len(entry) != EXPECTED_ENTRY_CHARS:
+        raise ValueError(
+            f"entry is {len(entry)} chars, expected {EXPECTED_ENTRY_CHARS}; "
+            "re-check the text before changing EXPECTED_ENTRY_CHARS"
+        )
+    if FORMULA not in entry:
+        raise ValueError("entry no longer contains the exact C2 spill formula")
+    for section in ("WHEN:", "IN C2:", "EXAMPLE", "CHECK:"):
+        if section not in entry:
+            raise ValueError(f"entry is missing its {section!r} section")
+    if not entry.endswith("\n"):
+        raise ValueError("entry must end with a single trailing newline")
+
+
+def clear_output_dir(output_dir: str) -> None:
+    """Remove every entry inside ``output_dir``, keeping the dir itself.
+
+    Symlinks are unlinked rather than followed, so a stray link in a
+    populated sandbox can never redirect the cleanup outside /output.
+    """
     for name in os.listdir(output_dir):
         path = os.path.join(output_dir, name)
         if os.path.isdir(path) and not os.path.islink(path):
             shutil.rmtree(path)
         else:
             os.remove(path)
-    with open(os.path.join(output_dir, "entry.txt"), "w", encoding="utf-8") as fh:
+
+
+def write_entry(output_dir: str = "/output") -> str:
+    """Validate the entry, reset ``output_dir``, and write entry.txt.
+
+    Returns the path written. Validation happens first: if the text
+    has drifted, the previous output is left untouched instead of
+    being replaced by a broken entry.
+    """
+    validate_entry()
+    os.makedirs(output_dir, exist_ok=True)
+    clear_output_dir(output_dir)
+    entry_path = os.path.join(output_dir, "entry.txt")
+    # newline="" keeps the bytes exactly as authored on any platform.
+    with open(entry_path, "w", encoding="utf-8", newline="") as fh:
         fh.write(ENTRY)
+    return entry_path
+
+
+def main() -> None:
+    write_entry()
 
 
 if __name__ == "__main__":
